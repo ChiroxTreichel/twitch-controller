@@ -107,7 +107,14 @@ final class Settings
             ]
         );
 
-        $this->cache[$scope][$key] = $value;
+        // Nur in einen schon geladenen Bereich. Sonst stuende dort
+        // danach NUR dieser eine Wert, all() hielte den Bereich fuer
+        // geladen, und jeder andere Wert fehlte bis zum Ende des
+        // Requests - so wurde in Subathon nach dem Speichern der
+        // Nachrichten aus der Happy Hour "--:--".
+        if (isset($this->cache[$scope])) {
+            $this->cache[$scope][$key] = $value;
+        }
     }
 
     /**
