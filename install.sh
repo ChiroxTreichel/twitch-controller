@@ -73,6 +73,7 @@ DOMAIN=''
 EMAIL=''
 PROXY_MODE=''
 PROXY_NET=''
+ALIAS_ARG=''
 ASSUME_YES=0
 RECONFIGURE=0
 # Wurde beim Laufen mindestens eine Frage uebersprungen, weil sie schon
@@ -107,6 +108,9 @@ nur dafür da, die Fragen vorab zu beantworten:
                        npm  = eigener Reverse Proxy ist schon da
   --network <name>     Docker-Netz des eigenen Proxys (wird sonst erkannt)
   --email <adresse>    Kontakt für Let's Encrypt (optional)
+  --alias <name>       Name, unter dem der eigene Proxy die Anwendung
+                       findet (Standard: overlays, bei weiteren
+                       Installationen overlays-2, -3 ...)
   --reconfigure        Alle Fragen noch einmal stellen, auch die schon
                        beantworteten
   --no-pull            Nicht nach Updates sehen
@@ -136,6 +140,7 @@ while [ $# -gt 0 ]; do
         --email)   EMAIL="${2:-}"; shift 2 ;;
         --proxy)   PROXY_MODE="${2:-}"; shift 2 ;;
         --network) PROXY_NET="${2:-}"; shift 2 ;;
+        --alias)   ALIAS_ARG="${2:-}"; shift 2 ;;
         --reconfigure) RECONFIGURE=1; shift ;;
         --no-pull)  NO_PULL=1; shift ;;
         --no-start) DO_START=0; shift ;;
@@ -293,6 +298,46 @@ port_in_use() {
     else
         return 1
     fi
+}
+
+# Belegt ein ANDERER Ordner diesen Compose-Projektnamen schon? Compose
+# merkt sich an jedem Container, aus welchem Ordner er gestartet wurde.
+# Container aus dem eigenen Ordner zaehlen nicht: das ist die eigene
+# Installation, die nur aktualisiert wird.
+project_taken_elsewhere() {
+    local name="$1" dir own_real
+    own_real="$(readlink -f "$ROOT" 2>/dev/null || printf '%s' "$ROOT")"
+
+    while IFS= read -r dir; do
+        [ -n "$dir" ] || continue
+        [ "$dir" = "$ROOT" ] && continue
+        [ "$(readlink -f "$dir" 2>/dev/null || printf '%s' "$dir")" = "$own_real" ] && continue
+        return 0
+    done < <($DOCKER_SUDO docker ps -a \
+        --filter "label=com.docker.compose.project=$name" \
+        --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | sort -u)
+
+    return 1
+}
+
+# Welche Namen sind im Proxy-Netz schon vergeben - von Containern, die
+# NICHT zu dieser Instanz gehoeren? Aliasse und Containernamen, denn
+# Docker loest beides auf. Ein doppelter Alias startet fehlerfrei, nur
+# verteilt Docker die Anfragen dann zufaellig auf beide Container.
+names_taken_in_net() {
+    local net="$1" id
+    for id in $($DOCKER_SUDO docker network inspect -f '{{range $id, $c := .Containers}}{{$id}} {{end}}' "$net" 2>/dev/null); do
+        [ "$($DOCKER_SUDO docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$id" 2>/dev/null)" = "$PROJECT_NAME" ] && continue
+        $DOCKER_SUDO docker inspect -f "{{.Name}}{{\"\\n\"}}{{with index .NetworkSettings.Networks \"$net\"}}{{range .Aliases}}{{.}}{{\"\\n\"}}{{end}}{{end}}" "$id" 2>/dev/null
+    done | sed 's#^/##' | sort -u
+}
+
+alias_taken() {
+    printf '%s\n' "$ALIASES_TAKEN" | grep -qxF "$1"
+}
+
+valid_alias() {
+    printf '%s' "$1" | grep -qE '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'
 }
 
 version_of() {
@@ -806,15 +851,40 @@ if [ "$KEPT_ANSWERS" = "1" ]; then
     dim "Unverändert. Ändern mit --domain <neu> oder --reconfigure."
 fi
 
+# Name der Instanz. docker-compose.yaml nennt das Projekt fest
+# "twitch-controller". Eine zweite Installation in einem anderen Ordner
+# hiesse genauso - und Compose hielte sie fuer dieselbe: "up" ersetzte
+# die Container der ersten durch die der zweiten.
+#
+# Darum steht der Name in der .env und wird einmal festgelegt: frei ist
+# "twitch-controller", sonst "-2", "-3" ... Eine bestehende Installation
+# ohne Eintrag behaelt "twitch-controller", denn deren Container stammen
+# aus diesem Ordner.
+PROJECT_NAME="$(env_get COMPOSE_PROJECT_NAME)"
+if [ -z "$PROJECT_NAME" ]; then
+    PROJECT_NAME='twitch-controller'
+    N=1
+    while project_taken_elsewhere "$PROJECT_NAME"; do
+        N=$((N + 1))
+        PROJECT_NAME="twitch-controller-$N"
+    done
+    env_set COMPOSE_PROJECT_NAME "$PROJECT_NAME"
+fi
+
+if [ "$PROJECT_NAME" != 'twitch-controller' ]; then
+    info "Auf diesem Server läuft schon eine Installation."
+    ok "Diese hier heißt \"$PROJECT_NAME\" und kommt der anderen nicht in die Quere"
+fi
+
 # Zeigt die Domain wirklich hierher? Das ist der haeufigste Grund,
 # warum es hinterher nicht klappt - also lieber jetzt sagen.
 if command -v curl >/dev/null 2>&1; then
     DOMAIN_IP=''
     if command -v getent >/dev/null 2>&1; then
-        DOMAIN_IP="$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{print $1; exit}')"
+        DOMAIN_IP="$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{print $1; exit}' || true)"
     fi
     if [ -z "$DOMAIN_IP" ] && command -v dig >/dev/null 2>&1; then
-        DOMAIN_IP="$(dig +short A "$DOMAIN" 2>/dev/null | head -n1)"
+        DOMAIN_IP="$(dig +short A "$DOMAIN" 2>/dev/null | head -n1 || true)"
     fi
 
     SERVER_IP="$(curl -s --max-time 5 https://api.ipify.org 2>/dev/null || true)"
@@ -842,7 +912,7 @@ DETECTED_NAME=''
 DETECTED_NET=''
 PROXY_LINE="$($DOCKER_SUDO docker ps --format '{{.ID}}|{{.Image}}|{{.Names}}' 2>/dev/null \
     | grep -Ei 'nginx-proxy-manager|nginxproxymanager|jc21/nginx|traefik|caddy|swag' \
-    | grep -v 'twitch-controller-caddy' | head -n1 || true)"
+    | grep -vE 'twitch-controller(-[0-9]+)?-caddy' | head -n1 || true)"
 
 if [ -n "$PROXY_LINE" ]; then
     PROXY_ID="$(printf '%s' "$PROXY_LINE" | cut -d'|' -f1)"
@@ -876,6 +946,13 @@ if [ -z "$PROXY_MODE" ]; then
             DEFAULT_CHOICE=2
         elif port_in_use 443 || port_in_use 80; then
             warn "Port 80 oder 443 ist schon belegt."
+            if $DOCKER_SUDO docker ps --format '{{.Names}}' 2>/dev/null \
+                | grep -E 'twitch-controller(-[0-9]+)?-caddy' \
+                | grep -vq "^${PROJECT_NAME}-caddy-"; then
+                dim "Das ist die andere Installation, die HTTPS selbst einrichtet."
+                dim "Zwei davon gehen nicht auf einem Server - die zweite braucht"
+                dim "einen eigenen Reverse Proxy (z.B. Nginx Proxy Manager)."
+            fi
             DEFAULT_CHOICE=2
         fi
         printf '\n'
@@ -947,6 +1024,59 @@ case "$PROXY_MODE" in
         fi
 
         env_set PROXY_NETWORK "$PROXY_NET"
+
+        # Der Name, unter dem der Proxy die Anwendung findet. Er muss im
+        # Netz eindeutig sein: haetten zwei Installationen beide
+        # "overlays", landete jede Anfrage mal hier, mal dort.
+        #
+        # Laeuft die Instanz schon, gilt der Name, den ihr Webcontainer
+        # dort traegt - auch ein von Hand eingetragener. Ein Update darf
+        # ihn nicht wechseln, sonst zeigt der Proxy-Host ins Leere.
+        ALIASES_TAKEN="$(names_taken_in_net "$PROXY_NET")"
+        PROXY_ALIAS="$ALIAS_ARG"
+        [ -n "$PROXY_ALIAS" ] || PROXY_ALIAS="$(env_get PROXY_ALIAS)"
+        if [ -z "$PROXY_ALIAS" ]; then
+            PROXY_ALIAS="$($DOCKER_SUDO docker inspect \
+                -f "{{with index .NetworkSettings.Networks \"$PROXY_NET\"}}{{range .Aliases}}{{.}}{{\"\\n\"}}{{end}}{{end}}" \
+                "${PROJECT_NAME}-web-1" 2>/dev/null \
+                | grep -vxE "web|${PROJECT_NAME}-web-1|[0-9a-f]{12}" | head -n1 || true)"
+        fi
+
+        ALIAS_DECIDED=1
+        if [ -z "$PROXY_ALIAS" ] || [ "$RECONFIGURE" = "1" ]; then
+            # Neu: freien Vorschlag machen und optional fragen.
+            ALIAS_DECIDED=0
+            if [ -z "$PROXY_ALIAS" ]; then
+                PROXY_ALIAS="overlays${PROJECT_NAME#twitch-controller}"
+                N="${PROJECT_NAME##*-}"
+                case "$N" in ''|*[!0-9]*) N=1 ;; esac
+                while alias_taken "$PROXY_ALIAS"; do
+                    N=$((N + 1))
+                    PROXY_ALIAS="overlays-$N"
+                done
+            fi
+        fi
+
+        while :; do
+            if [ "$ALIAS_DECIDED" = "0" ] && interactive; then
+                printf '\n'
+                dim "Unter diesem Namen findet dein Proxy die Anwendung (\"Forward"
+                dim "Hostname\"). Enter übernimmt den Vorschlag."
+                PROXY_ALIAS="$(ask 'Name im Proxy-Netz' "$PROXY_ALIAS")"
+            fi
+            if ! valid_alias "$PROXY_ALIAS"; then
+                warn "\"$PROXY_ALIAS\" geht nicht: nur Kleinbuchstaben, Ziffern und Bindestriche."
+            elif alias_taken "$PROXY_ALIAS"; then
+                warn "\"$PROXY_ALIAS\" ist im Netz \"$PROXY_NET\" schon vergeben."
+            else
+                break
+            fi
+            interactive || die "Bitte einen anderen Namen wählen:  --alias <name>"
+            ALIAS_DECIDED=0
+        done
+
+        env_set PROXY_ALIAS "$PROXY_ALIAS"
+        ok "Name im Proxy-Netz: $PROXY_ALIAS"
         ;;
     *)
         die "--proxy erwartet \"auto\" oder \"npm\", bekommen: \"$PROXY_MODE\""
@@ -1028,7 +1158,11 @@ fi
 #
 # Die Daten liegen in ./pgdata und ./public/uploads, also im
 # Projektordner - beim Abraeumen der Container geht nichts verloren.
-if $DC -p overlays ps -q 2>/dev/null | grep -q .; then
+# Nur Container aus DIESEM Ordner: eine zweite Installation woanders
+# raeumt sonst die alten Container der ersten ab.
+LEGACY_DIRS="$($DOCKER_SUDO docker ps -a --filter label=com.docker.compose.project=overlays \
+    --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | sort -u)"
+if [ -n "$LEGACY_DIRS" ] && ! project_taken_elsewhere overlays; then
     step "Alten Stand abräumen"
     info "Vor der Umbenennung hiess das Projekt \"overlays\". Dessen Container"
     info "werden gestoppt und entfernt. Datenbank und Uploads bleiben liegen."
@@ -1098,10 +1232,10 @@ if [ "$PROXY_MODE" = "npm" ]; then
             "$WEB_ID" 2>/dev/null || true)"
     fi
 
-    if printf '%s\n' "$WEB_ALIASES" | grep -qx 'overlays'; then
-        ok "Im Netz \"$PROXY_NET\" unter dem Namen \"overlays\" erreichbar"
+    if printf '%s\n' "$WEB_ALIASES" | grep -qxF "$PROXY_ALIAS"; then
+        ok "Im Netz \"$PROXY_NET\" unter dem Namen \"$PROXY_ALIAS\" erreichbar"
     else
-        warn "Der Name \"overlays\" haengt nicht am Container - so findet der Proxy nichts."
+        warn "Der Name \"$PROXY_ALIAS\" haengt nicht am Container - so findet der Proxy nichts."
         dim "Er steht in docker-compose.npm.yaml, und die muss in der .env stehen:"
         dim "  COMPOSE_FILE=docker-compose.yaml:docker-compose.npm.yaml"
         dim "Nachsehen:  $DC config | grep -A3 aliases"
@@ -1121,10 +1255,10 @@ if [ "$PROXY_MODE" = "npm" ]; then
     printf '  Dort "Proxy Hosts" öffnen, "Add Proxy Host", und eintragen:\n\n'
     printf '    Domain Names      %s%s%s\n' "$C_BOLD" "$DOMAIN" "$C_RESET"
     printf '    Scheme            http\n'
-    printf '    Forward Hostname  %soverlays%s\n' "$C_BOLD" "$C_RESET"
+    printf '    Forward Hostname  %s%s%s\n' "$C_BOLD" "$PROXY_ALIAS" "$C_RESET"
     printf '    Forward Port      %s80%s\n\n' "$C_BOLD" "$C_RESET"
-    printf '  "overlays" ist kein Zufall: der Name steht als Netz-Alias in\n'
-    printf '  docker-compose.npm.yaml. In docker-compose.yaml steht er nicht.\n\n'
+    printf '  "%s" ist kein Zufall: der Name steht als Netz-Alias in\n' "$PROXY_ALIAS"
+    printf '  docker-compose.npm.yaml (PROXY_ALIAS in der .env).\n\n'
     printf '  Im Reiter "SSL": "Request a new SSL Certificate" anhaken,\n'
     printf '  dazu "Force SSL". Speichern.\n'
     SCHRITT=$((SCHRITT + 1))

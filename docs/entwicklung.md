@@ -1779,6 +1779,20 @@ absichtlich nicht:
 - Der **Netz-Alias `overlays`** in `docker-compose.npm.yaml`. Darauf
   zeigt der Proxy-Host in Nginx Proxy Manager; ein neuer Alias hiesse,
   dort ein Feld nachzutragen, und bis dahin waere die Seite offline.
+
+### Mehrere Installationen auf einem Server
+
+`name: twitch-controller` in `docker-compose.yaml` ist nur die Vorgabe.
+`install.sh` schreibt `COMPOSE_PROJECT_NAME` in die `.env`: frei ist
+`twitch-controller`, sonst `twitch-controller-2`, `-3` ... Belegt ist ein
+Name, wenn Container dieses Projekts aus einem **anderen** Ordner
+stammen (Label `com.docker.compose.project.working_dir`). Die Images
+heissen danach (`<projekt>-php`, `<projekt>-postgres`).
+
+Genauso `PROXY_ALIAS`, der Netz-Alias im Proxy-Netz: Vorgabe `overlays`
+bzw. `overlays-<n>`, bei der Einrichtung abgefragt (`--alias`), muss im
+Netz eindeutig sein. Bei einer laufenden Instanz ohne Eintrag gilt der
+Alias, den ihr Webcontainer schon traegt.
 - **`DB_NAME` und `DB_USER`** heissen weiter `overlays`. Sie heissen so
   in bestehenden Datenbanken, und ein Umbenennen waere keine
   Umbenennung, sondern eine Datenmigration.

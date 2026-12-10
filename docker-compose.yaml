@@ -1,3 +1,7 @@
+# Der Name gilt nur, solange die .env keinen eigenen setzt. install.sh
+# schreibt COMPOSE_PROJECT_NAME hinein - bei einer zweiten Installation
+# auf demselben Server "twitch-controller-2", damit sie die Container
+# der ersten nicht ersetzt.
 name: twitch-controller
 
 # Web und Worker teilen sich Image und Code.
@@ -5,7 +9,7 @@ x-php: &php
   build:
     context: ./docker
     dockerfile: php/Dockerfile
-  image: twitch-controller-php:latest
+  image: ${COMPOSE_PROJECT_NAME:-twitch-controller}-php:latest
   env_file: .env
   working_dir: /var/www/html
   volumes:
@@ -25,7 +29,7 @@ services:
   # install.php je Plugin), hier passiert nichts weiter.
   db:
     build: ./docker/postgres
-    image: twitch-controller-postgres:latest
+    image: ${COMPOSE_PROJECT_NAME:-twitch-controller}-postgres:latest
     environment:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASS}
@@ -41,7 +45,8 @@ services:
 
   # --- Webserver: Verwaltung, Login, Webhooks, Plugin-Routen -------------
   # Hier steht KEIN Netz-Alias. Wer mit einem eigenen Reverse Proxy
-  # arbeitet, findet "overlays" in docker-compose.npm.yaml - die Datei
+  # arbeitet, findet "overlays" (bzw. PROXY_ALIAS aus der .env) in
+  # docker-compose.npm.yaml - die Datei
   # wird ueber COMPOSE_FILE in der .env dazugeschaltet.
   web:
     <<: *php

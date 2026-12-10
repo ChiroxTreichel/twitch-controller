@@ -7,7 +7,9 @@
 #   PROXY_NETWORK=proxy
 #
 # Der Proxy traegt "overlays" als Ziel-Host mit Port 80 ein und muss
-# selbst in demselben Netz haengen.
+# selbst in demselben Netz haengen. Eine zweite Installation auf demselben
+# Server bekommt von install.sh PROXY_ALIAS=overlays-2, sonst teilten
+# sich beide den Namen und der Proxy erwischte mal die eine, mal die andere.
 services:
   web:
     networks:
@@ -17,7 +19,7 @@ services:
           # Bleibt "overlays": darauf zeigt der Proxy-Host in Nginx
           # Proxy Manager. Ein neuer Alias hiesse, dort ein Feld
           # nachzutragen - und bis dahin waere die Seite offline.
-          - overlays
+          - ${PROXY_ALIAS:-overlays}
 
 networks:
   proxy:
