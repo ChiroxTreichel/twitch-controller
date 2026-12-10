@@ -378,6 +378,32 @@ final class Auth
         $valid = $this->flatPermissionKeys();
         $filtered = array_values(array_intersect(array_map('strval', $permissions), $valid));
 
+        // Ein Speichern, das an den Haken nichts aendert, ist kein
+        // Verlassen der Rolle. Die Rechteseite zeigt bei einem Admin
+        // alles angehakt, und wer nach "Admin" aus Gewohnheit unten noch
+        // auf Speichern drueckte, machte daraus still eine Momentaufnahme:
+        // das naechste Plugin kam bei ihm nicht mehr an. Ebenso ist "alles
+        // angehakt" Admin - dafuer gibt es keine andere Lesart.
+        $vorlagen = $this->rolePresets();
+        $bisher = $this->find($twitchId);
+        $bisherRolle = trim((string) ($bisher['permission_role'] ?? ''));
+
+        $gleich = static function (array $a, array $b): bool {
+            sort($a);
+            sort($b);
+            return array_values(array_unique($a)) === array_values(array_unique($b));
+        };
+
+        if ($bisherRolle !== '' && isset($vorlagen[$bisherRolle])
+            && $gleich($filtered, $vorlagen[$bisherRolle]['keys'])) {
+            $this->setRole($twitchId, $bisherRolle);
+            return;
+        }
+        if ($valid !== [] && $gleich($filtered, $valid)) {
+            $this->setRole($twitchId, 'admin');
+            return;
+        }
+
         // Wer einzelne Haken setzt, hat keine Rolle mehr, sondern eine
         // eigene Auswahl. Bliebe die Rolle stehen, gewaenne sie beim
         // naechsten Laden - und die gerade gesetzten Haken waeren weg,
