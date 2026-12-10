@@ -43,11 +43,18 @@ Dann kopierst du diese eine Zeile hinein und drückst Enter:
 curl -fsSL https://raw.githubusercontent.com/ChiroxTreichel/twitch-controller/main/install.sh | sudo bash
 ```
 
-Jetzt wirst du zwei Dinge gefragt:
+Jetzt wirst du ein paar Dinge gefragt. Wo ein Vorschlag in Klammern
+steht, reicht Enter:
 
-1. **Deine Domain** — also `twitch.deinname.de`, ohne `https://`
-2. **Wie HTTPS laufen soll** — wenn du nicht weißt, was das bedeutet:
+1. **Zielordner** — wohin installiert wird. Vorschlag:
+   `/opt/twitch-controller`.
+2. **Deine Domain** — also `twitch.deinname.de`, ohne `https://`
+3. **Wie HTTPS laufen soll** — wenn du nicht weißt, was das bedeutet:
    nimm die vorgeschlagene Antwort mit Enter. Sie ist richtig.
+   Je nach Antwort kommt noch eine Frage hinterher: entweder eine
+   E-Mail-Adresse für Let's Encrypt (darf leer bleiben) oder, wenn auf dem
+   Server schon ein Nginx Proxy Manager läuft, der **Name im Proxy-Netz**.
+   Den trägst du dort später als *Forward Hostname* ein.
 
 Danach läuft alles von selbst. Beim ersten Mal dauert es ein paar Minuten,
 weil einiges heruntergeladen wird. Am Ende steht auf dem Bildschirm, was
@@ -55,6 +62,11 @@ noch zu tun ist.
 
 Falls etwas fehlt — zum Beispiel Docker, das Programm, in dem alles läuft —
 fragt das Skript, ob es das nachinstallieren soll. Sag ruhig ja.
+
+**Zweite Installation auf demselben Server?** Geht: wähle einfach einen
+anderen Zielordner und eine andere Domain. Die beiden kommen sich nicht
+in die Quere — das Skript vergibt eigene Namen (`twitch-controller-2`,
+`overlays-2` …).
 
 ---
 
@@ -72,7 +84,7 @@ machen, nicht deine Zuschauer.
    eigenen Domain:
 
    ```
-   https://overlays.deinname.de/auth/callback
+   https://twitch.deinname.de/auth/callback
    ```
 
    Achte darauf, dass kein Leerzeichen und kein Schrägstrich am Ende
@@ -93,7 +105,7 @@ klickst du einfach erneut auf *New Secret* — das alte wird dann ungültig.
 Jetzt öffne deine Adresse im Browser:
 
 ```
-https://overlays.deinname.de
+https://twitch.deinname.de
 ```
 
 Du landest automatisch in der Einrichtung und wirst durch vier Schritte
@@ -120,20 +132,28 @@ Danach bist du drin.
 
 ## Was du jetzt hast
 
-Links im Menü findest du **Konto** mit vier Punkten:
+Links im Menü findest du ganz unten **Konto** mit fünf Punkten:
 
 | Punkt | Wofür |
 | --- | --- |
 | **Benutzer** | Moderatoren einladen und festlegen, was sie dürfen |
-| **Aktivitäten** | Alles, was im Kanal passiert ist — Follows, Abos, Bits, Raids |
-| **Overlay** | Die Fläche, die du in OBS einbaust |
+| **Aktivitäten** | Alles, was im Kanal passiert ist — Follows, Unfollows, Abos, Bits, Raids |
+| **Overlay** | Die beiden Flächen, die du in OBS einbaust |
 | **Plugins** | Zusatzfunktionen an- und abschalten |
-| **Einstellungen** | Deine Twitch-Verbindung |
+| **Einstellungen** | System und Updates, Twitch-Verbindung, Zugangsdaten |
+
+Die Oberfläche funktioniert auch auf dem Handy — das Menü steckt dort
+hinter dem Knopf oben rechts.
+
+Unfollows meldet Twitch selbst nicht. Der Server vergleicht deshalb alle
+zehn Sekunden deine Follower-Liste und trägt ein, wer fehlt.
 
 Der Kern selbst macht absichtlich wenig. Alles Weitere — Alerts,
 Spendenziele, Chat-Befehle — kommt als **Plugin** dazu, und du
 installierst nur, was du wirklich willst. Unter *Konto → Plugins* siehst
-du, was verfügbar ist.
+du, was verfügbar ist. Neue Menüpunkte von Plugins landen unten in ihrem
+Bereich; die Reihenfolge änderst du unter *Konto → Einstellungen →
+System*.
 
 ### Das Overlay in OBS einbauen
 
@@ -142,27 +162,52 @@ Ziele erscheinen. Sie zeigt von sich aus nichts — das machen die Plugins.
 Einbauen kannst du sie aber schon jetzt, dann ist sie fertig, wenn das
 erste Plugin dazukommt.
 
+Es gibt zwei solche Flächen:
+
+- **Main** (`/overlay`) — kommt in der OBS-Szene **über** deine Kamera.
+- **Background** (`/overlay/background`) — kommt **unter** deine Kamera,
+  für alles, was dich nicht verdecken soll.
+
+Brauchst du nur eine, reicht Main. Welches Plugin auf welcher Fläche
+liegt und was was verdeckt, stellst du unter *Konto → Overlay* ein —
+Änderungen kommen in OBS von selbst an, ohne Neuladen.
+
 1. Unter *Konto → Overlay* steht die Adresse. Kopiere sie.
 2. In OBS: **Quelle hinzufügen → Browser**.
-3. Die Adresse einsetzen, Breite **1920**, Höhe **1080**.
+3. Die Adresse einsetzen, Breite **1920**, Höhe **1080** (bzw. die Größe,
+   die unter *Konto → Overlay* eingestellt ist).
 4. Auf **OK** klicken.
+5. Für Background dasselbe noch einmal, mit der zweiten Adresse.
 
 Jetzt kommt der Schritt, der leicht übersehen wird: **einmal anmelden.**
 Eine Browserquelle in OBS ist ein eigener kleiner Browser und kennt deine
 Anmeldung nicht.
 
-5. Rechtsklick auf die Quelle → **Interagieren**
-6. Im Fenster, das aufgeht, mit Twitch anmelden
-7. Fenster schließen
+6. Rechtsklick auf die Quelle → **Interagieren**
+7. Im Fenster, das aufgeht, mit Twitch anmelden
+8. Fenster schließen
 
 Ab jetzt merkt sich OBS das. Ob es geklappt hat, prüfst du so: unter
-*Konto → Overlay* auf **Test senden** klicken — in OBS muss oben in der
-Quelle kurz „Die Verbindung steht" erscheinen. Kommt nichts, wiederhole
-Schritt 5 bis 7.
+*Konto → Overlay* **Verbindungsanzeige einblenden** anschalten — in OBS
+erscheint unten links ein Punkt. Grün heißt verbunden. Bleibt er rot oder
+kommt gar nichts, wiederhole Schritt 6 bis 8. Danach die Anzeige wieder
+ausschalten.
 
 > **Tipp:** Aktiviere bei der Quelle *nicht* die Option „Quelle beim
 > Ausblenden herunterfahren". Damit vergisst OBS die Anmeldung immer
 > wieder.
+
+### Aktivitäten als Dock in OBS
+
+Die Liste der Aktivitäten gibt es auch als schlanke Seite unter
+`https://deine-domain/obs`. In OBS über **Ansicht → Docks → Eigenes
+Browser-Dock** eintragen, dann hast du sie neben der Vorschau. Ein Dock
+teilt die Anmeldung mit deinem Browser, hier musst du dich also nicht
+extra anmelden.
+
+Lief ein Alert, während OBS auf der falschen Szene stand? Neben jeder
+Zeile mit Alert steht ein **Play-Dreieck**: es spielt den Alert noch
+einmal ab — mit dem echten Namen, ohne dass etwas doppelt gezählt wird.
 
 ### Moderatoren einladen
 
@@ -182,13 +227,19 @@ Adresse kennt.
 ## Auf dem neuesten Stand bleiben
 
 Das geht aus der Oberfläche heraus: unter *Konto → Einstellungen* findest
-du oben die Karte **System**. Dort steht deine Version, und ein Klick auf
+du den Reiter **System**. Dort steht deine Version, und ein Klick auf
 **Nach Updates sehen** prüft, ob es etwas Neueres gibt. Wenn ja, erscheint
 **Jetzt aktualisieren** — das läuft im Hintergrund und ist meist in unter
 einer Minute durch. Danach die Seite neu laden.
 
 Deine Einstellungen, Benutzer, Daten und installierten Plugins bleiben
 dabei erhalten.
+
+**Plugins** aktualisierst du unter *Konto → Plugins* (einzeln oder mit
+**Alle aktualisieren**). Wenn du dich darum nicht kümmern willst: unter
+*Konto → Einstellungen → System* gibt es den Schalter **Plugins
+automatisch aktualisieren**. Dann sieht der Server einmal pro Stunde nach.
+Er ist absichtlich aus — sonst könnte sich mitten im Stream etwas ändern.
 
 Dieselben Knöpfe liegen zur Sicherheit noch ein zweites Mal unter
 `https://deine-domain/rescue` — für den Fall, dass die Einstellungsseite
@@ -199,23 +250,29 @@ etwas ändert, sagt dir die Oberfläche das und zeigt den passenden Befehl
 an. Er sieht so aus:
 
 ```bash
-cd /opt/overlays && sudo bash install.sh
+cd /opt/twitch-controller && sudo bash install.sh
 ```
 
 Denselben Befehl kannst du auch sonst jederzeit benutzen — er holt den
 neuen Stand und startet alles einmal durch.
 
+> Wer schon länger dabei ist, hat vielleicht noch im alten Standardordner
+> `/opt/overlays` installiert. Dann gilt in allen Befehlen hier dieser
+> Ordner.
+
 ---
 
 ## Sicherheitskopie
 
-Zwei Dinge solltest du regelmäßig wegsichern — beides liegt im
-Installationsordner, standardmäßig `/opt/overlays`:
+Drei Dinge solltest du regelmäßig wegsichern — alles liegt im
+Installationsordner, standardmäßig `/opt/twitch-controller`:
 
 - die Datei **`.env`** — darin steht der Schlüssel, mit dem deine
   Twitch-Zugangsdaten verschlüsselt sind
 - den Ordner **`pgdata`** — darin liegen deine Einstellungen, Benutzer
   und Aktivitäten
+- den Ordner **`public/uploads`** — darin liegen hochgeladene Bilder,
+  Videos und Sounds, etwa für deine Alerts
 
 Ohne die `.env` ist eine Kopie der Daten wertlos, weil sie sich nicht mehr
 entschlüsseln lässt. Am besten sicherst du beides zusammen.
@@ -240,7 +297,7 @@ Handy im Mobilfunknetz — wenn es dort nicht geht, geht es für Twitch auch
 nicht.
 
 **Es kommen keine Alerts / keine Aktivitäten.** Schau unter *Konto →
-Einstellungen* und klicke auf **Abos abgleichen**. Das ist auch nach jedem
+Einstellungen → Kanal* und klicke auf **Abos jetzt abgleichen**. Das ist auch nach jedem
 neu aktivierten Plugin nötig.
 
 **Eine Seite in der Verwaltung lädt nicht mehr.** Dafür gibt es den
@@ -259,7 +316,7 @@ alles wieder in Ordnung, ohne dass du auf die Konsole musst.
 nichts geändert hast.** Sieh nach, was git meint:
 
 ```bash
-cd /opt/overlays && git diff --stat
+cd /opt/twitch-controller && git diff --stat
 ```
 
 Steht dort eine lange Liste, aber am Ende `0 insertions(+), 0
@@ -267,11 +324,11 @@ deletions(-)`, sind es nur Dateirechte. Das passiert nach einem
 `chmod -R`. Setz sie wieder gerade:
 
 ```bash
-cd /opt/overlays && sudo find . -path ./.git -prune -o -type d -exec chmod 755 {} + && sudo find . -path ./.git -prune -o -type f -exec chmod 644 {} +
+cd /opt/twitch-controller && sudo find . -path ./.git -prune -o -type d -exec chmod 755 {} + && sudo find . -path ./.git -prune -o -type f -exec chmod 644 {} +
 ```
 
 ```bash
-cd /opt/overlays && sudo chmod +x install.sh && sudo chmod 600 .env && sudo chown -R 33:33 plugins public/uploads && sudo chmod -R a+rwX plugins public/uploads
+cd /opt/twitch-controller && sudo chmod +x install.sh && sudo chmod 600 .env && sudo chown -R 33:33 plugins public/uploads && sudo chmod -R a+rwX plugins public/uploads
 ```
 
 Danach geht `git pull` durch. **`chmod -R 777` ist keine Lösung**,
@@ -282,7 +339,7 @@ Programmcode ändern, den dein Webserver ausführt.
 macht:
 
 ```bash
-cd /opt/overlays && sudo docker compose logs -f web
+cd /opt/twitch-controller && sudo docker compose logs -f web
 ```
 
 Mit `Strg + C` beendest du die Anzeige wieder. Wenn du damit nicht
