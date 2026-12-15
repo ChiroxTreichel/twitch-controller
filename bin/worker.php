@@ -51,16 +51,20 @@ $pluginStand = '';
 
 while ($running) {
     try {
+        // Zwischenspeicher zuerst leeren: sonst sieht dieser Durchlauf
+        // noch die Einstellungen vom vorigen und bekaeme einen gerade
+        // erteilten Update-Auftrag nicht mit.
+        //
+        // Und zwar VOR der Frage nach der Einrichtung: ein Worker, der
+        // vor ihrem Abschluss startete, sah sonst fuer immer
+        // installed = false und wartete, waehrend die Seite laengst lief.
+        $app->settings->flush();
+
         if (!$app->isInstalled()) {
             fwrite(STDOUT, "[worker] Warte auf abgeschlossene Einrichtung...\n");
             sleep(10);
             continue;
         }
-
-        // Zwischenspeicher zuerst leeren: sonst sieht dieser Durchlauf
-        // noch die Einstellungen vom vorigen und bekaeme einen gerade
-        // erteilten Update-Auftrag nicht mit.
-        $app->settings->flush();
 
         // Hat jemand in der Oberflaeche ein Update beauftragt? Der Worker
         // laeuft als root und darf im Projektordner schreiben, der
