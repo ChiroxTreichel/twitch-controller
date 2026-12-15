@@ -12,6 +12,7 @@ declare(strict_types=1);
  */
 
 use TwitchController\Core\App;
+use TwitchController\Core\Auth\Auth;
 use TwitchController\Core\Auth\ReturnTo;
 use TwitchController\Core\Http\Request;
 use TwitchController\Core\Http\Response;
@@ -42,6 +43,19 @@ $app->applyLanguage();
 
 // Rechtepruefung fuer alle Routen, die es verlangen.
 $app->router->setGuard(static function (array $options, Request $request) use ($app): ?Response {
+    /*
+     * Ohne Cookie zaehlt auf manchen Routen der OBS-Token an der Adresse
+     * (?token=…): nur dort, wo das verlangte Recht eins ist, das der
+     * Token geben darf - Overlay und Feed. Siehe Auth::acceptObsToken().
+     * Nie unter /account: die Einstellungsseite des Overlays verlangt
+     * dasselbe Recht wie das Overlay, ist aber Verwaltung.
+     */
+    $recht = (string) ($options['permission'] ?? '');
+    if (in_array($recht, Auth::TOKEN_PERMISSIONS, true)
+        && $request->path !== '/account' && !str_starts_with($request->path, '/account/')) {
+        $app->auth->acceptObsToken();
+    }
+
     if (!empty($options['auth']) && !$app->auth->isLoggedIn()) {
         /*
          * Mit dem Ziel im Gepaeck: wer /overlay aufruft, will nach der
@@ -54,8 +68,7 @@ $app->router->setGuard(static function (array $options, Request $request) use ($
         )));
     }
 
-    $permission = (string) ($options['permission'] ?? '');
-    if ($permission !== '' && !$app->auth->can($permission)) {
+    if ($recht !== '' && !$app->auth->can($recht)) {
         return Response::html(
             $app->view->render('error', [
                 'title'   => translate('error.forbidden'),

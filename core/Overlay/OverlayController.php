@@ -66,12 +66,20 @@ final class OverlayController
             'view'  => $wunsch,
         ], static fn (string $w): bool => $w !== ''));
 
+        // Per OBS-Token geladen: Leitung und Plugin-Skripte brauchen ihn
+        // auch, die Quelle hat ja kein Cookie.
+        $leitung = $this->app->auth->carryToken($leitung);
+        $assets = Bus::assets($this->app);
+        foreach ($assets as $art => $liste) {
+            $assets[$art] = array_map($this->app->auth->carryToken(...), $liste);
+        }
+
         return Response::html(
             $this->app->view->render('overlay/source', [
                 'width'   => $this->width(),
                 'height'  => $this->height(),
                 'slots'   => self::pageSlots(Bus::slots($this->app), $ebene, $wunsch),
-                'assets'  => Bus::assets($this->app),
+                'assets'  => $assets,
                 'stream'  => $leitung,
                 'debug'   => $this->app->settings->bool('overlay_debug'),
                 // Von hier an weiterlesen. Ohne das spielte eine gerade
@@ -288,17 +296,23 @@ data: {\"reload\":true}
      */
     public function settings(Request $request): Response
     {
+        // Die Adressen fuer OBS tragen den Token des Benutzers, der die
+        // Seite ansieht - siehe Auth::obsToken(). Damit braucht die
+        // Quelle keine Anmeldung, die ihr OBS wieder vergisst.
+        $token = $this->app->auth->obsToken((string) ($this->app->auth->user()['twitch_id'] ?? ''));
+
         return Response::html($this->app->view->render('account/overlay', [
             'title'     => translate('overlay.title'),
             'active'    => 'account/overlay',
             'width'     => $this->width(),
             'height'    => $this->height(),
             'debug'     => $this->app->settings->bool('overlay_debug'),
-            'sourceUrl' => $this->app->url('/overlay'),
+            'sourceUrl' => $this->app->url('/overlay') . '?token=' . rawurlencode($token),
             'sourceUrls' => [
                 'main'       => $this->app->url('/overlay'),
                 'background' => $this->app->url('/overlay/background'),
             ],
+            'token'     => $token,
             'slots'     => Bus::slots($this->app),
             'canManage' => $this->app->auth->can('Account.Overlay.Manage'),
             'csrf'      => $this->app->auth->csrfToken(),
@@ -495,6 +509,32 @@ data: {\"reload\":true}
     private function height(): int
     {
         return max(180, $this->app->settings->int('overlay_height', 1080));
+    }
+
+    /**
+     * Neuer OBS-Token fuer den angemeldeten Benutzer. Alle Adressen
+     * mit dem alten gelten danach nicht mehr - fuer den Fall, dass eine
+     * in fremde Haende geraten ist.
+     */
+    public function rotateToken(Request $request): Response
+    {
+        // Nur diese zwei Seiten zeigen den Token; anderswohin geht es
+        // nicht zurueck.
+        $zurueck = in_array($request->input('back'), ['/account/overlay', '/account/activities'], true)
+            ? $request->input('back')
+            : '/account/overlay';
+
+        if (!$this->app->auth->checkCsrf($request->input('csrf'))) {
+            return Response::redirect($this->app->url($zurueck) . '?' . http_build_query([
+                'error' => translate('common.error.form_expired'),
+            ]));
+        }
+
+        $this->app->auth->rotateObsToken((string) ($this->app->auth->user()['twitch_id'] ?? ''));
+
+        return Response::redirect($this->app->url($zurueck) . '?' . http_build_query([
+            'notice' => translate('obs_token.rotated'),
+        ]));
     }
 
     private function back(?string $notice = null, ?string $error = null): Response

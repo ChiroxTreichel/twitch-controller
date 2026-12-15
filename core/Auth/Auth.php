@@ -31,6 +31,12 @@ final class Auth
 
     private bool $resolved = false;
 
+    /** Der OBS-Token, mit dem dieser Aufruf angemeldet ist - sonst ''. */
+    private string $viaToken = '';
+
+    /** Name des Parameters, in dem der OBS-Token an der Adresse haengt. */
+    public const TOKEN_PARAM = 'token';
+
     public function __construct(private readonly App $app)
     {
     }
@@ -191,6 +197,188 @@ final class Auth
         $this->user['preferences'][$key] = $wert;
     }
 
+    // -----------------------------------------------------------------
+    //  OBS-Token
+    // -----------------------------------------------------------------
+
+    /**
+     * Rechte, die ein OBS-Token hoechstens gibt.
+     *
+     * Die Adresse steht in OBS, in Szenen-Sammlungen, die man
+     * weitergibt, und manchmal auf einem Screenshot. Wer sie hat, soll
+     * das Overlay und den Feed sehen koennen - nicht die Verwaltung.
+     * Dazu kommen alle Rechte auf ".Test": ein Test-Alert ist das, was
+     * der Wiederholen-Knopf im Feed verlangt, und er zeigt nur etwas im
+     * Overlay an.
+     *
+     * Immer geschnitten mit den Rechten des Benutzers: der Token gibt
+     * nie mehr, als sein Besitzer hat.
+     */
+    public const TOKEN_PERMISSIONS = ['Account.Overlay.View', 'Account.Activity.View'];
+
+    private static function tokenAllows(string $permission): bool
+    {
+        return in_array($permission, self::TOKEN_PERMISSIONS, true)
+            || str_ends_with($permission, '.Test');
+    }
+
+    /**
+     * Den OBS-Token an der Adresse gelten lassen.
+     *
+     * Ruft nur der Waechter in public/index.php auf, und nur fuer eine
+     * Route, die eins der TOKEN_PERMISSIONS verlangt. Ueberall
+     * sonst zaehlt er nicht - auch nicht fuer Plugins, die selbst nach
+     * isLoggedIn() fragen. Ein Cookie geht immer vor.
+     */
+    public function acceptObsToken(): bool
+    {
+        if ($this->user() !== null) {
+            return true;
+        }
+
+        $user = $this->userFromObsToken();
+        if ($user === null) {
+            return false;
+        }
+
+        $this->user = $user;
+
+        return true;
+    }
+
+    /**
+     * Ist dieser Aufruf ueber einen OBS-Token angemeldet (und nicht
+     * ueber das Cookie)?
+     */
+    public function viaObsToken(): bool
+    {
+        return $this->viaToken !== '';
+    }
+
+    /** Der OBS-Token, mit dem dieser Aufruf angemeldet ist - sonst ''. */
+    public function requestObsToken(): string
+    {
+        return $this->viaToken;
+    }
+
+    /**
+     * Haengt den OBS-Token dieses Aufrufs an eine eigene Adresse.
+     *
+     * Eine Seite, die per Token geladen wurde, muss ihn an alles
+     * weitergeben, was sie nachlaedt - die Leitung, den Feed, die
+     * Skripte der Plugins. Ohne Token-Aufruf bleibt die Adresse, wie
+     * sie ist.
+     */
+    public function carryToken(string $url): string
+    {
+        if (!$this->viaObsToken() || !$this->app->ownUrl($url)) {
+            return $url;
+        }
+
+        $fragment = '';
+        $raute = strpos($url, '#');
+        if ($raute !== false) {
+            $fragment = substr($url, $raute);
+            $url = substr($url, 0, $raute);
+        }
+
+        return $url . (str_contains($url, '?') ? '&' : '?')
+            . self::TOKEN_PARAM . '=' . rawurlencode($this->viaToken) . $fragment;
+    }
+
+    /**
+     * Der OBS-Token eines Benutzers. Legt beim ersten Mal den
+     * Schluessel an, aus dem er abgeleitet wird.
+     *
+     * Abgeleitet und nicht gespeichert: in der Datenbank steht nur der
+     * Zufallswert. Wer allein die Datenbank hat, kommt damit nicht ins
+     * Overlay - dazu braucht es auch APP_KEY.
+     */
+    public function obsToken(string $twitchId): string
+    {
+        $schluessel = (string) $this->app->db->value(
+            'SELECT obs_key FROM users WHERE twitch_id = :id',
+            ['id' => $twitchId]
+        );
+
+        if ($schluessel === '') {
+            $neu = bin2hex(random_bytes(16));
+            // Nur setzen, wenn noch leer: zwei Seiten gleichzeitig
+            // sollen nicht zwei verschiedene Token anzeigen.
+            $this->app->db->run(
+                "UPDATE users SET obs_key = :key WHERE twitch_id = :id AND obs_key = ''",
+                ['key' => $neu, 'id' => $twitchId]
+            );
+            $schluessel = (string) $this->app->db->value(
+                'SELECT obs_key FROM users WHERE twitch_id = :id',
+                ['id' => $twitchId]
+            );
+        }
+
+        if ($schluessel === '') {
+            return '';
+        }
+
+        return $twitchId . '.' . $this->tokenSignature($twitchId, $schluessel);
+    }
+
+    /**
+     * Neuer Schluessel: alle bisherigen OBS-Adressen des Benutzers
+     * gelten ab sofort nicht mehr.
+     */
+    public function rotateObsToken(string $twitchId): void
+    {
+        $this->app->db->run(
+            'UPDATE users SET obs_key = :key WHERE twitch_id = :id',
+            ['key' => bin2hex(random_bytes(16)), 'id' => $twitchId]
+        );
+    }
+
+    private function tokenSignature(string $twitchId, string $schluessel): string
+    {
+        $roh = hash_hmac(
+            'sha256',
+            'obs|' . $twitchId . '|' . $schluessel,
+            $this->app->env->require('APP_KEY'),
+            true
+        );
+
+        return substr(rtrim(strtr(base64_encode($roh), '+/', '-_'), '='), 0, 32);
+    }
+
+    /**
+     * Den Benutzer aus ?token=… holen, falls einer dran haengt und
+     * stimmt.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function userFromObsToken(): ?array
+    {
+        $token = trim((string) ($_GET[self::TOKEN_PARAM] ?? ''));
+        if ($token === '' || strlen($token) > 200 || !str_contains($token, '.')) {
+            return null;
+        }
+
+        [$twitchId, $signatur] = explode('.', $token, 2);
+        if ($twitchId === '' || $signatur === '' || !ctype_digit($twitchId)) {
+            return null;
+        }
+
+        $row = $this->app->db->first('SELECT * FROM users WHERE twitch_id = :id', ['id' => $twitchId]);
+        $schluessel = (string) ($row['obs_key'] ?? '');
+        if ($row === null || $schluessel === '') {
+            return null;
+        }
+
+        if (!hash_equals($this->tokenSignature($twitchId, $schluessel), $signatur)) {
+            return null;
+        }
+
+        $this->viaToken = $token;
+
+        return $this->hydrate($row);
+    }
+
     public function isLoggedIn(): bool
     {
         return $this->user() !== null;
@@ -200,7 +388,9 @@ final class Auth
     {
         $user = $this->user();
 
-        return $user !== null && ($user['role'] ?? '') === self::ROLE_SUPERADMIN;
+        // Ueber den OBS-Token nie: wer nur die Adresse hat, ist nicht
+        // der Besitzer der Installation.
+        return $user !== null && $this->viaToken === '' && ($user['role'] ?? '') === self::ROLE_SUPERADMIN;
     }
 
     /**
@@ -210,6 +400,10 @@ final class Auth
     {
         $user = $this->user();
         if ($user === null) {
+            return false;
+        }
+
+        if ($this->viaToken !== '' && !self::tokenAllows($permission)) {
             return false;
         }
 
@@ -326,6 +520,7 @@ final class Auth
 
         $this->user = null;
         $this->resolved = true;
+        $this->viaToken = '';
     }
 
     /**
@@ -856,7 +1051,12 @@ final class Auth
 
     public function csrfToken(): string
     {
-        $token = (string) ($_COOKIE[self::COOKIE] ?? '');
+        // Ueber den OBS-Token gibt es kein Cookie; das Zeichen haengt
+        // dann am Token. Der steht ohnehin in der Adresse, ein fremder
+        // Rechner kennt ihn also nicht.
+        $token = $this->viaToken !== ''
+            ? 'obs|' . $this->viaToken
+            : (string) ($_COOKIE[self::COOKIE] ?? '');
 
         return hash_hmac('sha256', 'csrf|' . $token, $this->app->env->require('APP_KEY'));
     }

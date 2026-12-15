@@ -9,6 +9,7 @@
  * @var bool $debug
  * @var string $sourceUrl
  * @var array{main: string, background: string} $sourceUrls
+ * @var string $token  OBS-Token des Benutzers, haengt an jeder Adresse
  * @var array<string, array{label: string, position: string, width: string, height: string, layer: string, z: int}> $slots
  * @var bool $canManage
  * @var string $csrf
@@ -43,9 +44,9 @@
                 <tr>
                     <td><strong><?= $e(translate('overlay.layer_' . $ebene)) ?></strong><br>
                         <span class="hint"><?= $e(translate('overlay.layer_' . $ebene . '_hint')) ?></span></td>
-                    <td><span class="mono" style="word-break:break-all;"><?= $e($adresse) ?></span></td>
+                    <td><span class="mono" style="word-break:break-all;"><?= $e($adresse . '?token=' . rawurlencode($token)) ?></span></td>
                     <td>
-                        <a class="btn btn-ghost btn-small" href="<?= $e($adresse) ?>" target="_blank" rel="noopener">
+                        <a class="btn btn-ghost btn-small" href="<?= $e($adresse . '?token=' . rawurlencode($token)) ?>" target="_blank" rel="noopener">
                             <?= $e(translate('overlay.open_source')) ?>
                         </a>
                     </td>
@@ -54,10 +55,7 @@
         </tbody>
     </table>
 
-    <div class="note note-warn">
-        <strong><?= $e(translate('overlay.login_needed')) ?></strong><br>
-        <?= $e(translate('overlay.login_needed_hint')) ?>
-    </div>
+    <?= $view->render('account/_obs_token', ['csrf' => $csrf, 'back' => '/account/overlay'], null) ?>
 
     <?php /*
         Eine Quelle je Platz ist der eigentliche Grund fuer "?view=":
@@ -166,7 +164,7 @@
                                 muss, vertippt sich beim Namen des Platzes.
                             */ ?>
                             <span class="hint mono" style="word-break:break-all;"><?=
-                                $e($sourceUrls[$ebene] . '?view=' . $id)
+                                $e($sourceUrls[$ebene] . '?view=' . $id . '&token=' . rawurlencode($token))
                             ?></span>
                         </td>
                         <td>

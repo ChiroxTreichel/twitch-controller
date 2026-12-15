@@ -67,6 +67,9 @@ final class FeedController
             // Fuer den Wiederholen-Knopf: er schickt einen POST, und
             // der braucht das Zeichen.
             'csrf'       => $this->app->auth->csrfToken(),
+            // Per OBS-Token geladen: alles, was die Seite nachlaedt,
+            // braucht ihn auch - sonst kaeme dort die Anmeldeseite.
+            'obsToken'   => $this->app->auth->requestObsToken(),
         ], null));
     }
 

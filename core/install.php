@@ -71,6 +71,15 @@ $db->run("ALTER TABLE users ADD COLUMN IF NOT EXISTS preferences JSONB NOT NULL 
 // in permissions.
 $db->run("ALTER TABLE users ADD COLUMN IF NOT EXISTS permission_role TEXT NOT NULL DEFAULT ''");
 
+// Schluessel fuer den OBS-Zugang per Adresse (2.20.0).
+//
+// Browserquellen in OBS verlieren ihr Cookie immer wieder, und dann
+// steht im Stream die Anmeldeseite. Der Zugang haengt deshalb als
+// ?token=… an der Adresse - siehe Auth::obsToken(). Hier steht nur ein
+// Zufallswert, aus dem der Token mit APP_KEY abgeleitet wird; ein neuer
+// Wert macht alle alten Adressen ungueltig.
+$db->run("ALTER TABLE users ADD COLUMN IF NOT EXISTS obs_key TEXT NOT NULL DEFAULT ''");
+
 // Rechte-Namen auf Englisch (2.0.0).
 //
 // Die Namen standen bis dahin auf Deutsch: "Konto.Benutzer.Manage".

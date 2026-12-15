@@ -125,6 +125,9 @@ final class Routes
             'permission' => 'Account.Overlay.View',
         ]);
         $router->post('/account/overlay', [$overlay, 'save'], ['auth' => true]);
+        // Den eigenen OBS-Token erneuern. Ohne eigenes Recht: jeder
+        // darf seine eigenen Adressen ungueltig machen.
+        $router->post('/account/obs-token', [$overlay, 'rotateToken'], ['auth' => true]);
 
         // --- Hochladen --------------------------------------------------
         // Das Dateifeld im Rahmen schickt seine Datei hierher. Kein

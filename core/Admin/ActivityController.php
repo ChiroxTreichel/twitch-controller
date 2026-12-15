@@ -33,7 +33,11 @@ final class ActivityController
             'active'    => 'account/activities',
             'badges'    => $badges->resolved(),
             'presets'   => $badges->catalog(),
-            'feedUrl'   => $this->app->url('/obs'),
+            // Mit Token: ein Dock oder eine Quelle in OBS vergisst die
+            // Anmeldung gern, siehe Auth::obsToken().
+            'feedUrl'   => $this->app->url('/obs') . '?token=' . rawurlencode(
+                $this->app->auth->obsToken((string) ($this->app->auth->user()['twitch_id'] ?? ''))
+            ),
             'canManage' => $this->app->auth->can('Account.Activity.Manage'),
             'csrf'      => $this->app->auth->csrfToken(),
             'notice'    => $request->get('notice'),

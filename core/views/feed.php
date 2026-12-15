@@ -30,6 +30,7 @@
  * @var array<string, array{label: string, bg: string, text: string}> $badges
  * @var array<string, mixed> $query
  * @var string $csrf
+ * @var string $obsToken  OBS-Token, mit dem die Seite geladen wurde, sonst ''
  */
 
 /*
@@ -688,7 +689,13 @@ $link = static function (array $changes) use ($url, $query): string {
         wiederholen: <?= json_encode(translate('feed.replay.hint')) ?>
     };
 
-    var wiederholenZiel = <?= json_encode($url('/obs/replay')) ?>;
+    // Per OBS-Token geladen? Dann haengt er an allem, was nachgeladen
+    // wird - Cookies hat die Quelle ja gerade nicht.
+    var obsToken = <?= json_encode($obsToken) ?>;
+    var tokenZusatz = obsToken ? '&token=' + encodeURIComponent(obsToken) : '';
+
+    var wiederholenZiel = <?= json_encode($url('/obs/replay')) ?>
+        + (obsToken ? '?token=' + encodeURIComponent(obsToken) : '');
     var csrf = <?= json_encode($csrf) ?>;
     var playIcon = <?= json_encode($playIcon) ?>;
 
@@ -848,6 +855,8 @@ $link = static function (array $changes) use ($url, $query): string {
             // Parameter bedeutet dem Server "kein Filter" - also alles.
             params.set('filter', gewaehlt.length === 0 ? '__keine__' : gewaehlt.join(','));
         }
+
+        if (obsToken) { params.set('token', obsToken); }
 
         location.href = ziel + '?' + params.toString();
     }
@@ -1018,7 +1027,8 @@ $link = static function (array $changes) use ($url, $query): string {
 
     var suchparameter = 'range=' + encodeURIComponent(<?= json_encode($range) ?>)
         + '&limit=' + abstand
-        <?= $allSelected ? '' : "+ '&filter=' + encodeURIComponent(" . json_encode(implode(',', $selected)) . ")" ?>;
+        <?= $allSelected ? '' : "+ '&filter=' + encodeURIComponent(" . json_encode(implode(',', $selected)) . ")" ?>
+        + tokenZusatz;
 
     function mehr() {
         if (laedt || amEnde) { return; }

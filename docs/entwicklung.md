@@ -1028,14 +1028,25 @@ was in OBS ankam: 40 Pixel Abstand sind bei Faktor 0,9 eben 36, und die
 
 ### Anmeldung
 
-`/overlay` verlangt eine Anmeldung wie `/obs`. Eine Browserquelle kann
-sich nicht selbst anmelden: in OBS Rechtsklick auf die Quelle, dann
-*Interagieren*, dort einmal einloggen. OBS behält das Cookie in seinem
-eigenen Browser-Cache.
+`/overlay` und `/obs` verlangen eine Anmeldung. Weil OBS das Cookie
+einer Browserquelle immer wieder verliert, geht es auch ohne: die
+Adressen auf den Einstellungsseiten tragen `?token=…`, einen persönlichen
+Schlüssel des Benutzers (`Auth::obsToken()`).
 
-Das ist die eine Stelle, an der ein Zugang über einen geheimen Schlüssel
-in der URL nachgerüstet werden müsste — die Rechteprüfung der Route in
-`core/Routes.php`.
+- Der Token ist aus `users.obs_key` und `APP_KEY` abgeleitet; in der
+  Datenbank steht er nicht. „Neuen Schlüssel erzeugen" setzt `obs_key`
+  neu und macht alle alten Adressen ungültig.
+- Er zählt nur auf Routen, deren Recht in `Auth::TOKEN_PERMISSIONS`
+  steht (`Account.Overlay.View`, `Account.Activity.View`), und nie unter
+  `/account` — siehe den Wächter in `public/index.php`. Ein Cookie geht
+  immer vor.
+- Über den Token gibt `can()` nur diese Rechte und alle auf `.Test`
+  (für den Wiederholen-Knopf im Feed), und nie mehr, als der Benutzer hat.
+- Eine per Token geladene Seite muss ihn an alles weiterreichen, was sie
+  nachlädt: `$app->auth->carryToken($url)`. Das Overlay tut es für die
+  Leitung und alle Dateien aus `overlay.assets`. Ein Plugin, das aus dem
+  Overlay heraus eine eigene Route abfragt, gibt ihr das Recht
+  `Account.Overlay.View` und hängt den Token selbst an.
 
 ---
 

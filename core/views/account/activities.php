@@ -43,7 +43,7 @@
         <?php // Ohne $e: die Platzhalter sind eigenes Markup. ?>
         <?= translate('account.activity.obs_hint', [
             'menu' => '<strong>' . $e(translate('account.activity.obs_menu')) . '</strong>',
-            'url'  => '<span class="mono">' . $e($feedUrl) . '</span>',
+            'url'  => '<span class="mono" style="word-break:break-all;">' . $e($feedUrl) . '</span>',
         ]) ?>
     </p>
     <p class="hint">
@@ -55,6 +55,8 @@
             <?= $e(translate('account.activity.open_feed')) ?>
         </a>
     </div>
+
+    <?= $view->render('account/_obs_token', ['csrf' => $csrf, 'back' => '/account/activities'], null) ?>
 </div>
 
 <form method="post" action="<?= $e($url('/account/activities')) ?>">
