@@ -341,3 +341,29 @@ if ($fromVersion !== null && version_compare($fromVersion, '2.16.0', '<')) {
            SET value = EXCLUDED.value, updated_at = now()
     ");
 }
+
+// --- Prime aus dem Chat (2.21.0) ---------------------------------------
+// channel.chat.notification verraet als einziges, ob ein Abo mit Prime
+// bezahlt wurde. Die Meldungen liegen hier kurz, bis das wartende Abo
+// freigegeben wird - siehe core/Events/SubNotices.php.
+$db->run('
+    CREATE TABLE IF NOT EXISTS twitch_sub_notices (
+        id          BIGSERIAL    PRIMARY KEY,
+        user_id     VARCHAR(64)  NOT NULL,
+        is_prime    BOOLEAN      NOT NULL DEFAULT false,
+        sub_tier    VARCHAR(8)   NOT NULL DEFAULT \'\',
+        received_at TIMESTAMPTZ  NOT NULL DEFAULT now()
+    )
+');
+$db->run('CREATE INDEX IF NOT EXISTS twitch_sub_notices_user_idx ON twitch_sub_notices (user_id, received_at)');
+
+// Das neue Abo channel.chat.notification kommt wie 2.16.0 ueber den
+// Merker fuer den Worker.
+if ($fromVersion !== null && version_compare($fromVersion, '2.21.0', '<')) {
+    $db->run("
+        INSERT INTO settings (scope, key, value, updated_at)
+        VALUES ('core', 'eventsub_sync_pending', 'true'::jsonb, now())
+        ON CONFLICT (scope, key) DO UPDATE
+           SET value = EXCLUDED.value, updated_at = now()
+    ");
+}

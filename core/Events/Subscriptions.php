@@ -38,13 +38,19 @@ use TwitchController\Core\App;
  * und Abfangen schliessen sich damit gegenseitig aus, auch wenn der
  * Worker und ein Webhook im selben Augenblick zugreifen.
  *
+ * Seit 2.21.0 wartet auch die Nachricht. Beide warten auf die
+ * Chat-Meldung, die als einzige verraet, ob das Abo mit Prime bezahlt
+ * wurde - siehe SubNotices. Beim Freigeben wird das eingetragen.
+ * Gewinnen tut weiterhin die Nachricht: kommt sie, waehrend das Abo
+ * wartet, wird das Abo zum Doppel, und sie selbst wartet zu Ende.
+ *
  * Freigegeben wird bei jedem eingehenden Webhook - im Stream kommen
  * sie im Sekundentakt, Chat eingeschlossen - und im Takt des Workers,
  * falls gerade nichts los ist.
  */
 final class Subscriptions
 {
-    /** So lange wartet ein neues Abo auf seine Verlaengerungsnachricht. */
+    /** So lange wartet ein Abo auf seine Verlaengerungsnachricht und auf die Chat-Meldung. */
     public const HOLD_SECONDS = 5;
 
     /** So weit auseinander gelten beide Meldungen als dasselbe Abo. */
@@ -58,16 +64,25 @@ final class Subscriptions
     }
 
     /**
-     * Soll ein Ereignis beim Speichern warten? Nur ein neues Abo, das
+     * Soll ein Ereignis beim Speichern warten? Ein neues Abo, das
      * nicht geschenkt ist - Geschenke kommen ohnehin als eigenes
      * Ereignis (subscription.gift), und eine Verlaengerungsnachricht
-     * gibt es dazu nicht.
+     * gibt es dazu nicht. Und die Verlaengerungsnachricht selbst, damit
+     * die Chat-Meldung mit Prime sie noch erreicht.
      *
      * @param array<string, mixed> $payload
      */
     public static function holdFor(string $source, string $eventType, array $payload): int
     {
-        if ($source !== 'twitch' || $eventType !== self::SUBSCRIBE || self::isGift($payload)) {
+        if ($source !== 'twitch') {
+            return 0;
+        }
+
+        if ($eventType === self::MESSAGE) {
+            return self::HOLD_SECONDS;
+        }
+
+        if ($eventType !== self::SUBSCRIBE || self::isGift($payload)) {
             return 0;
         }
 
@@ -109,11 +124,13 @@ final class Subscriptions
         if ($art === self::MESSAGE) {
             $abo = $this->counterpart($id, $wer, self::SUBSCRIBE);
 
+            // Kein Abo dazu: die Nachricht wartet allein zu Ende.
             if ($abo === null) {
-                return true;
+                return false;
             }
 
-            // Wartet das Abo noch? Dann gewinnt die Nachricht.
+            // Wartet das Abo noch? Dann gewinnt die Nachricht - sie
+            // wartet zu Ende (held_until steht seit dem Speichern).
             $abgefangen = $this->app->db->first(
                 'UPDATE events SET suppressed_at = now(), held_until = NULL
                   WHERE id = :id AND held_until IS NOT NULL AND suppressed_at IS NULL
@@ -122,7 +139,7 @@ final class Subscriptions
             );
 
             if ($abgefangen !== null) {
-                return true;
+                return false;
             }
 
             // Das Abo ist schon raus - Alert gelaufen, Zeit gebucht.
@@ -159,6 +176,15 @@ final class Subscriptions
             );
 
             if ($meins !== null) {
+                // Prime aus der Chat-Meldung nachtragen. Ein Fehler
+                // dabei darf das Abo nicht aufhalten - dann geht es
+                // eben als gewoehnliches hinaus.
+                try {
+                    (new SubNotices($this->app))->enrich((int) $meins['id']);
+                } catch (\Throwable $e) {
+                    $this->app->log('Abo: Prime nicht nachgetragen: ' . $e->getMessage());
+                }
+
                 $frei[] = (int) $meins['id'];
             }
         }

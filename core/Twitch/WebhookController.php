@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use TwitchController\Core\App;
 use TwitchController\Core\Chat\Chat;
 use TwitchController\Core\Events\Normalizer;
+use TwitchController\Core\Events\SubNotices;
 use TwitchController\Core\Http\Request;
 use TwitchController\Core\Http\Response;
 use Throwable;
@@ -107,6 +108,16 @@ final class WebhookController
             $occurredAt = (new DateTimeImmutable($timestamp))->format('Y-m-d H:i:sP');
         } catch (Throwable) {
             $occurredAt = date('Y-m-d H:i:sP');
+        }
+
+        // Chat-Meldungen zu Abos: nur merken, ob Prime - siehe
+        // Events\SubNotices. Sie stehen nicht in 'events'; das Abo
+        // selbst steht dort schon als channel.subscribe bzw.
+        // channel.subscription.message.
+        if ($subscriptionType === 'channel.chat.notification') {
+            (new SubNotices($this->app))->remember($event);
+
+            return;
         }
 
         // Chat geht seinen eigenen Weg. Er ist um Groessenordnungen mehr

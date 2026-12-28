@@ -151,6 +151,14 @@ final class EventSub
                 'broadcaster_user_id' => $broadcasterId,
                 'user_id'             => $chatUserId,
             ]],
+
+            // Chat-Meldungen (Abo, Verlaengerung, ...). Gebraucht nur
+            // fuer eines: ob ein Abo mit Prime bezahlt wurde - das
+            // steht in keinem anderen Abo. Siehe Events\SubNotices.
+            ['type' => 'channel.chat.notification', 'version' => '1', 'condition' => [
+                'broadcaster_user_id' => $broadcasterId,
+                'user_id'             => $chatUserId,
+            ]],
         ];
 
         $all = $this->app->hooks->filter('core.eventsub.subscriptions', $base, $broadcasterId);
